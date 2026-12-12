@@ -1,0 +1,51 @@
+name: lexindex-image
+
+# Fork only, never part of an upstream contribution. A tag named lexindex/<image tag> builds the
+# Dockerfile at that commit for linux/amd64 and linux/arm64 and pushes it to this fork's package, so a
+# deployment can pin the result by digest. The upstream release workflow does not run: its trigger is
+# v* and these tags start with lexindex/.
+
+on:
+  push:
+    tags: ["lexindex/*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: names
+        run: |
+          echo "IMAGE=ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/dropshelf" >> "$GITHUB_ENV"
+          echo "VERSION=${REF_NAME#lexindex/}" >> "$GITHUB_ENV"
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REF_NAME: ${{ github.ref_name }}
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            COMMIT=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.licenses=Apache-2.0
+      - run: echo "$IMAGE:$VERSION@${{ steps.build.outputs.digest }}" | tee -a "$GITHUB_STEP_SUMMARY"
